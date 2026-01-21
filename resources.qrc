@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/">
+        <file>resources/cat.png</file>
+        <file>resources/cat_small.png</file>
+        <file>resources/catt.png</file>
+    </qresource>
+</RCC>
