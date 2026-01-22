@@ -28,6 +28,9 @@
 #include <QImageReader>
 #include <QStandardPaths>
 #include <QCryptographicHash>
+#include <QHeaderView>
+#include <QTreeWidget>
+#include <QActionGroup>
 
 // Constructor of MainWindow class
 MainWindow::MainWindow(QWidget *parent)
@@ -35,6 +38,7 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
     this->installEventFilter(this);
+
 
     // --- Replace the designer-created QTreeWidgets with our drag/drop-enabled widgets ---
     {
@@ -65,10 +69,23 @@ MainWindow::MainWindow(QWidget *parent)
         ui->remoteFileTree = newRemote;
 
         // Make item icons visible
-        ui->localFileTree->setIconSize(QSize(32, 32));
-        ui->remoteFileTree->setIconSize(QSize(32, 32));
+        ui->localFileTree->setIconSize(QSize(48, 48));
+        ui->remoteFileTree->setIconSize(QSize(48, 48));
+        // Force centered header text on the NEW widgets (the ones we just created)
+        if (ui->localFileTree->headerItem())
+            ui->localFileTree->headerItem()->setTextAlignment(0, Qt::AlignHCenter | Qt::AlignVCenter);
+        if (ui->remoteFileTree->headerItem())
+            ui->remoteFileTree->headerItem()->setTextAlignment(0, Qt::AlignHCenter | Qt::AlignVCenter);
 
+        // Also force the header view alignment (some styles ignore headerItem alignment)
+        ui->localFileTree->header()->setDefaultAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+        ui->remoteFileTree->header()->setDefaultAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+
+        // Stretch the single column so "centered" is visually centered over the whole view
+        ui->localFileTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        ui->remoteFileTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     }
+    fixFileTreeHeaderAlignment();
 
     ui->connectButton->setDefault(true);
 
@@ -204,6 +221,12 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Apply the same for localFileTree
     ui->localFileTree->header()->setStyleSheet(header->styleSheet());
+
+    // Load saved icon size (default 64 because it forces the “good” theme icons)
+    const int iconSize = settings.value("ui/iconSize", 48).toInt();
+    ui->localFileTree->setIconSize(QSize(iconSize, iconSize));
+    ui->remoteFileTree->setIconSize(QSize(iconSize, iconSize));
+
 }
 
 static bool isImageForThumb(const QFileInfo &fi)
@@ -317,6 +340,27 @@ MainWindow::~MainWindow()
         libssh2_session_free(session);
     }
     libssh2_exit();
+}
+
+void MainWindow::fixFileTreeHeaderAlignment()
+{
+    auto fixOne = [](QTreeWidget* tree)
+    {
+        if (!tree) return;
+
+        QHeaderView* h = tree->header();
+        if (!h) return;
+
+        // Center header text within its column
+        h->setDefaultAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+
+        // If you only have one visible column, stretching helps it look centered
+        // across the whole tree area.
+        h->setSectionResizeMode(0, QHeaderView::Stretch);
+    };
+
+    fixOne(ui->localFileTree);
+    fixOne(ui->remoteFileTree);
 }
 
 void MainWindow::on_connectButton_clicked()
@@ -885,6 +929,34 @@ void MainWindow::on_remoteTreeContextMenuRequested(const QPoint &pos)
 
     QMenu contextMenu;
 
+
+    // --- Icon Size submenu ---
+    QMenu *iconSizeMenu = contextMenu.addMenu("Icon Size");
+    QActionGroup *iconGroup = new QActionGroup(iconSizeMenu);
+    iconGroup->setExclusive(true);
+
+    const QList<int> sizes = {16, 32, 48, 64};
+    const int current = ui->remoteFileTree->iconSize().width();
+
+    for (int s : sizes) {
+        QAction *a = iconSizeMenu->addAction(QString::number(s));
+        a->setCheckable(true);
+        a->setChecked(current == s);
+        iconGroup->addAction(a);
+
+        connect(a, &QAction::triggered, this, [this, s]() {
+            ui->localFileTree->setIconSize(QSize(s, s));
+            ui->remoteFileTree->setIconSize(QSize(s, s));
+            settings.setValue("ui/iconSize", s);
+
+            // repaint (and thumbnails will regenerate next time local list is built)
+            ui->localFileTree->viewport()->update();
+            ui->remoteFileTree->viewport()->update();
+        });
+    }
+
+    contextMenu.addSeparator();
+
     const QString currentRemoteDir = ui->remoteFileTree->property("currentDir").toString();
     const QString parentDir = QFileInfo(path).absolutePath();
 
@@ -991,6 +1063,36 @@ void MainWindow::on_localTreeContextMenuRequested(const QPoint &pos)
     const QString parentDir = QFileInfo(path).absolutePath();
 
     QMenu menu;
+
+    // --- Icon Size submenu ---
+    QMenu *iconSizeMenu = menu.addMenu("Icon Size");
+    QActionGroup *iconGroup = new QActionGroup(iconSizeMenu);
+    iconGroup->setExclusive(true);
+
+    const QList<int> sizes = {16, 32, 48, 64};
+    const int current = ui->localFileTree->iconSize().width();
+
+    for (int s : sizes) {
+        QAction *a = iconSizeMenu->addAction(QString::number(s));
+        a->setCheckable(true);
+        a->setChecked(current == s);
+        iconGroup->addAction(a);
+
+        connect(a, &QAction::triggered, this, [this, s]() {
+            ui->localFileTree->setIconSize(QSize(s, s));
+            ui->remoteFileTree->setIconSize(QSize(s, s));
+            settings.setValue("ui/iconSize", s);
+
+            ui->localFileTree->viewport()->update();
+            ui->remoteFileTree->viewport()->update();
+
+            // Optional: if you store current dir in a property, refresh local thumbnails at new size
+            const QString cur = ui->localFileTree->property("currentDir").toString();
+            if (!cur.isEmpty()) listLocalFiles(cur);
+        });
+    }
+
+    menu.addSeparator();
 
     QAction *openAction = menu.addAction(isDirectory ? "Open" : "Open");
     QAction *revealAction = menu.addAction("Show in File Manager");

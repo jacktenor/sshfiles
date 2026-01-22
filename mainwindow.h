@@ -45,6 +45,7 @@ private slots:
 
 
 private:
+    void fixFileTreeHeaderAlignment();
     bool runRemoteCommand(const QString &command, QByteArray *stdOut = nullptr);
     bool moveToTrashLocal(const QString &path);
     Ui::MainWindow *ui;
